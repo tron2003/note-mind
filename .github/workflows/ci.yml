@@ -97,7 +97,7 @@ jobs:
         run: python -m pytest --cov=backend --cov-report=term-missing:skip-covered --cov-report=xml
       - name: Renderer tests
         run: npm run test:js
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
           name: coverage-xml
@@ -137,7 +137,7 @@ jobs:
       - name: Run e2e
         if: runner.os != 'Linux'
         run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-traces-${{ matrix.os }}
@@ -233,7 +233,7 @@ jobs:
         run: npx playwright test
         env:
           NOTEMIND_E2E_EXECUTABLE: ${{ steps.exe.outputs.path }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: package-traces-${{ matrix.os }}
