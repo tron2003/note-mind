@@ -10,7 +10,7 @@ PyYAML>=6.0,<7
 pydantic>=2.7,<3
 typing-extensions>=4.11
 langgraph>=0.2,<2
-keyring>=25,<26
+keyring>=25.7.0,<26
 send2trash>=1.8,<2
 
 # In-process ONNX embeddings (no torch, ~50MB). Default embedding backend.
