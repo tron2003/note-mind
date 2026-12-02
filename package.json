@@ -45,7 +45,7 @@
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
-    "globals": "^15.15.0",
+    "globals": "^17.14.0",
     "jsdom": "^25.0.1",
     "marked": "^15.0.12"
   },
