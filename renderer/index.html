@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: http://127.0.0.1:*; connect-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>NoteMind</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="boot" class="boot">
+  <div class="boot-card">
+    <h1>NoteMind</h1>
+    <p id="boot-msg">Connecting to the backend…</p>
+    <pre id="boot-err" hidden></pre>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand">NoteMind</div>
+    <button id="btn-vault" class="ghost" title="Choose vault folder">
+      <span id="vault-name">No vault</span>
+    </button>
+    <div class="spacer"></div>
+    <div id="index-pill" class="pill" title="Indexing status">idle</div>
+    <button id="btn-graph" class="ghost" title="Graph of links between notes">Graph</button>
+    <button id="btn-reindex" class="ghost" title="Rebuild the whole index">Reindex</button>
+    <button id="btn-diagnostics" class="ghost" title="Copy a bug report">Diagnostics</button>
+    <button id="btn-settings" class="ghost">Settings</button>
+  </header>
+
+  <main class="layout">
+    <aside class="pane files">
+      <div class="pane-head">
+        <input id="file-filter" type="search" placeholder="Filter notes…" spellcheck="false">
+        <button id="btn-new" class="icon" title="New note (Ctrl+N)" aria-label="New note">+</button>
+        <button id="btn-new-folder" class="icon" title="New folder" aria-label="New folder">▤</button>
+      </div>
+      <div id="file-tree" class="tree" role="tree" aria-label="Notes"></div>
+      <div class="pane-foot"><span id="file-count"></span></div>
+    </aside>
+
+    <section class="pane editor-pane">
+      <div class="editor-head">
+        <span id="note-path" class="note-path">Select a note</span>
+        <span id="save-state" class="save-state" aria-live="polite"></span>
+        <button id="btn-preview" class="ghost small" title="Toggle preview (Ctrl+E)">Preview</button>
+      </div>
+      <div id="welcome" class="welcome" hidden>
+        <h2>Welcome to NoteMind</h2>
+        <p>Point NoteMind at a folder of markdown notes — an existing Obsidian
+          vault works as-is. Your files stay where they are; the search index
+          lives separately and can always be rebuilt.</p>
+        <button id="btn-welcome-open" class="primary">Open a vault folder</button>
+        <p class="hint">Then open <b>Settings</b> to connect a chat model for questions.
+          Search and related notes work without one.</p>
+      </div>
+      <div id="editor" class="editor"></div>
+      <article id="preview" class="preview" hidden></article>
+    </section>
+
+    <aside class="pane side">
+      <nav class="tabs">
+        <button class="tab active" data-tab="related">Related</button>
+        <button class="tab" data-tab="links">Links</button>
+        <button class="tab" data-tab="search">Search</button>
+        <button class="tab" data-tab="ask">Ask</button>
+      </nav>
+
+      <div class="tab-body" id="tab-related">
+        <p class="hint">Notes with similar meaning, not just shared words.
+          Nothing is written to your files unless you click Insert link.</p>
+        <div id="related-list" class="list"></div>
+        <h4 class="section-title">Unlinked mentions</h4>
+        <div id="unlinked-list" class="list"></div>
+      </div>
+
+      <div class="tab-body" id="tab-links" hidden>
+        <h4 class="section-title">Backlinks</h4>
+        <div id="backlinks-list" class="list"></div>
+        <h4 class="section-title">Outgoing</h4>
+        <div id="outgoing-list" class="list"></div>
+      </div>
+
+      <div class="tab-body" id="tab-search" hidden>
+        <input id="search-input" type="search" placeholder="Search your notes…" spellcheck="false">
+        <div id="search-meta" class="hint"></div>
+        <div id="search-list" class="list"></div>
+      </div>
+
+      <div class="tab-body" id="tab-ask" hidden>
+        <div id="chat-log" class="chat-log"></div>
+        <form id="ask-form" class="ask-form">
+          <textarea id="ask-input" rows="3" placeholder="Ask a question about your notes…"></textarea>
+          <button type="submit" id="ask-send">Ask</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" class="settings-form">
+    <h2>Settings</h2>
+
+    <fieldset>
+      <legend>Chat model</legend>
+      <p class="hint">Any OpenAI-compatible endpoint: OpenRouter, a vLLM server
+        you run, OpenAI, LM Studio, or Ollama's <code>/v1</code>.</p>
+      <label>Base URL <input id="llm-base" type="text" placeholder="https://openrouter.ai/api/v1"></label>
+      <p id="llm-where" class="where-note" aria-live="polite"></p>
+      <label>Model <input id="llm-model" type="text" placeholder="e.g. a model id from your provider"></label>
+      <label>API key <input id="llm-key" type="password" placeholder="leave blank for a local server" autocomplete="off"></label>
+      <p class="hint">Keys are stored in your system keychain, never in a settings file.</p>
+      <div class="test-row">
+        <button type="button" id="llm-test" class="ghost small">Test connection</button>
+        <span id="llm-test-result" class="test-result" aria-live="polite"></span>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Embeddings</legend>
+      <p class="hint">Local (fastembed/ONNX) is the practical choice for a large
+        vault: the first index is thousands of calls, and local costs nothing
+        and never leaves the machine.</p>
+      <label>Mode
+        <select id="emb-kind">
+          <option value="local">Local (fastembed)</option>
+          <option value="openai">OpenAI-compatible endpoint</option>
+        </select>
+      </label>
+      <label>Model <input id="emb-model" type="text" placeholder="BAAI/bge-small-en-v1.5"></label>
+      <label class="remote-only">Base URL <input id="emb-base" type="text" placeholder="http://localhost:8000/v1"></label>
+      <p id="emb-where" class="where-note" aria-live="polite"></p>
+      <label class="remote-only">API key <input id="emb-key" type="password" autocomplete="off"></label>
+      <label>Batch size <input id="emb-batch" type="number" min="1" max="512"></label>
+      <p class="warn">Changing the embedding model re-embeds the whole vault.</p>
+      <div class="test-row">
+        <button type="button" id="emb-test" class="ghost small">Test connection</button>
+        <span id="emb-test-result" class="test-result" aria-live="polite"></span>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Retrieval</legend>
+      <label>Chunks per answer <input id="rag-topk" type="number" min="2" max="30"></label>
+      <label>Related-note threshold <input id="rel-threshold" type="number" min="0" max="1" step="0.01"></label>
+      <label class="check"><input id="rag-expand" type="checkbox"> Rewrite queries before searching (extra call, slower)</label>
+    </fieldset>
+
+    <menu>
+      <button value="cancel" class="ghost">Cancel</button>
+      <button id="settings-save" value="save" class="primary">Save</button>
+    </menu>
+  </form>
+</dialog>
+
+<script src="dist/editor.bundle.js"></script>
+<script src="ui.js"></script>
+<script src="tree.js"></script>
+<script src="graph.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

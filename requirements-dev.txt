@@ -1,0 +1,17 @@
+# Development and CI tools only. Runtime dependencies come from the hashed
+# lock, installed first:
+#   pip install --require-hashes --no-deps -r backend/requirements.lock
+#   pip install -r requirements-dev.txt
+# Keeping the two separate stops pip from re-resolving the app's dependency
+# set (which would undo the reviewed overrides in backend/overrides.txt).
+pytest>=8
+pytest-asyncio>=0.24
+pytest-cov>=5
+ruff>=0.6
+mypy>=1.11
+types-PyYAML
+bandit>=1.7
+pip-audit>=2.7
+pyinstaller>=6.10
+pre-commit>=3.8
+uv>=0.5

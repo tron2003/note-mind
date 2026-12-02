@@ -1,0 +1,241 @@
+# Continuous integration: every push and pull request.
+#
+#   quality   lint, format, types, security lint, version consistency
+#   test      unit + integration tests on Windows, macOS and Linux
+#   e2e       the real Electron app against a fake model server (3 OSes)
+#   audit     known-vulnerability scan of what actually ships
+#   package   freeze the backend, build an unpacked app, and run the e2e
+#             suite against it: proves the installer contents work
+#
+# Every job here must be green before merging to main (see CONTRIBUTING.md
+# for the branch protection settings).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+  NOTEMIND_SECRETS: memory
+  NOTEMIND_DISABLE_UPDATES: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  quality:
+    name: Lint, types and consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: python -m pip install --upgrade pip && pip install --require-hashes --no-deps -r backend/requirements.lock && pip install -r requirements-dev.txt
+      - run: npm ci
+      - name: Version is consistent
+        run: node scripts/check-version.js
+      - name: ruff
+        run: ruff check backend tests && ruff format --check backend tests
+      - name: mypy
+        run: mypy
+      - name: bandit
+        run: bandit -q -r backend -s B110
+      - name: ESLint
+        run: npx eslint .
+
+  test:
+    name: Tests (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12"]
+        include:
+          # Oldest and newest supported Pythons, on one OS.
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: python -m pip install --upgrade pip && pip install --require-hashes --no-deps -r backend/requirements.lock && pip install -r requirements-dev.txt
+      - run: npm ci
+      - name: Python tests (coverage gate in pyproject)
+        run: python -m pytest --cov=backend --cov-report=term-missing:skip-covered --cov-report=xml
+      - name: Renderer tests
+        run: npm run test:js
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 14
+
+  e2e:
+    name: End-to-end (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Backend into a project venv (where the app looks first)
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          $PY -m pip install --upgrade pip
+          $PY -m pip install --require-hashes --no-deps -r backend/requirements.lock
+      - run: npm ci
+      - name: Run e2e (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:e2e
+      - name: Run e2e
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-traces-${{ matrix.os }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: npm audit (everything, including build tools)
+        run: npm audit --audit-level=moderate
+      - name: Python dependencies as shipped (the hashed lock)
+        run: |
+          python -m pip install pip-audit
+          pip-audit --progress-spinner off --no-deps --disable-pip --require-hashes -r backend/requirements.lock
+      - name: Lockfile still satisfies requirements.txt and overrides
+        run: |
+          python -m pip install uv
+          uv pip compile backend/requirements.txt --universal --python-version 3.11 \
+            --override backend/overrides.txt --quiet -o /tmp/fresh.lock
+          # Fail only if the lock is missing a package the requirements now
+          # need; version drift is Dependabot's job, not a CI failure.
+          python - <<'PY'
+          import re
+          names = lambda p: {re.split(r"[=; ]", l)[0].lower() for l in open(p) if re.match(r"^[a-z0-9]", l, re.I)}
+          missing = names("/tmp/fresh.lock") - names("backend/requirements.lock")
+          if missing:
+              raise SystemExit(f"requirements.lock is stale; missing: {sorted(missing)}. Run npm run lock:py")
+          print("lock covers every required package")
+          PY
+
+  package:
+    name: Package smoke test (${{ matrix.os }})
+    needs: [quality, test]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: python -m pip install --upgrade pip && pip install --require-hashes --no-deps -r backend/requirements.lock && pip install -r requirements-dev.txt
+      - run: npm ci
+      - name: Freeze backend (fails if the binary's self-test fails)
+        run: npm run build:backend
+      - name: Build unpacked app
+        run: npx electron-builder --config electron-builder.config.js --dir --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Locate packaged executable
+        id: exe
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   echo "path=$PWD/release/linux-unpacked/notemind" >> "$GITHUB_OUTPUT" ;;
+            Windows) echo "path=$PWD/release/win-unpacked/NoteMind.exe" >> "$GITHUB_OUTPUT" ;;
+            # --dir can produce mac/ and mac-arm64/; take the runner's arch.
+            macOS)   app=$(ls -d "$PWD"/release/mac*/NoteMind.app | grep -E "$( [ "$(uname -m)" = arm64 ] && echo arm64 || echo 'mac/' )" | head -1)
+                     echo "path=$app/Contents/MacOS/NoteMind" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: e2e against the packaged app (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npx playwright test
+        env:
+          NOTEMIND_E2E_EXECUTABLE: ${{ steps.exe.outputs.path }}
+      - name: e2e against the packaged app
+        if: runner.os != 'Linux'
+        run: npx playwright test
+        env:
+          NOTEMIND_E2E_EXECUTABLE: ${{ steps.exe.outputs.path }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: package-traces-${{ matrix.os }}
+          path: test-results/
+          retention-days: 7

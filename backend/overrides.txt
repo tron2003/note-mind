@@ -1,0 +1,3 @@
+# Reviewed overrides of declared upper bounds. Each is justified in SECURITY.md.
+# fastembed caps pillow<13 but uses it only on the image path (unused here).
+pillow>=13.0.0

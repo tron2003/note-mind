@@ -1,0 +1,29 @@
+# Weekly dependency PRs. Each one runs the full CI matrix, including the
+# packaged-app e2e test, before it can merge.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      codemirror:
+        patterns: ["@codemirror/*", "@lezer/*"]
+      build-tools:
+        patterns: ["electron", "electron-builder", "esbuild", "@playwright/test"]
+    ignore:
+      # Electron majors change Chromium and Node; take them deliberately.
+      - dependency-name: electron
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }

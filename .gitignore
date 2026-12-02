@@ -1,0 +1,33 @@
+# deps
+node_modules/
+.venv/
+venv/
+
+# build output
+renderer/dist/
+build/
+dist/
+release/
+*.spec.bak
+
+# python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# test output
+test-results/
+playwright-report/
+
+# local data
+.env
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db

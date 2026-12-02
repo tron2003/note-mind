@@ -1,0 +1,72 @@
+{
+  "name": "notemind",
+  "version": "1.0.0",
+  "description": "Local-first AI note-taking: semantic search, Q&A over your notes, and related-note suggestions.",
+  "main": "electron/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build:editor": "esbuild renderer/editor.src.js --bundle --format=iife --global-name=NoteMindEditor --outfile=renderer/dist/editor.bundle.js --target=chrome120 --minify --legal-comments=external",
+    "build:editor:dev": "esbuild renderer/editor.src.js --bundle --format=iife --global-name=NoteMindEditor --outfile=renderer/dist/editor.bundle.js --target=chrome120 --sourcemap --watch",
+    "start": "npm run build:editor && electron .",
+    "dev": "npm run build:editor && electron . --enable-logging",
+    "backend": "python -m backend --port 8787",
+    "lint": "npm run lint:js && npm run lint:py",
+    "lint:js": "eslint .",
+    "lint:py": "ruff check backend tests && ruff format --check backend tests",
+    "typecheck": "mypy",
+    "test": "npm run test:py && npm run test:js",
+    "test:py": "python -m pytest --cov=backend --cov-report=term-missing:skip-covered",
+    "test:js": "npm run build:editor && node --test \"tests/js/**/*.test.js\"",
+    "test:e2e": "npm run build:editor && playwright test",
+    "audit": "npm audit && pip-audit --progress-spinner off --no-deps --disable-pip --require-hashes -r backend/requirements.lock",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:e2e",
+    "build:backend": "python scripts/build_backend.py",
+    "dist": "npm run build:editor && npm run build:backend && electron-builder --config electron-builder.config.js --publish never",
+    "dist:dir": "npm run build:editor && npm run build:backend && electron-builder --config electron-builder.config.js --dir --publish never",
+    "release": "npm run build:editor && npm run build:backend && electron-builder --config electron-builder.config.js --publish always",
+    "version:check": "node scripts/check-version.js",
+    "lock:py": "uv pip compile backend/requirements.txt --universal --python-version 3.11 --override backend/overrides.txt --generate-hashes -o backend/requirements.lock"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@eslint/js": "^9.39.5",
+    "@lezer/highlight": "^1.2.5",
+    "@playwright/test": "1.64",
+    "dompurify": "^3.4.17",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0",
+    "jsdom": "^25.0.1",
+    "marked": "^15.0.12"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
+  },
+  "productName": "NoteMind",
+  "author": {
+    "name": "Kanish",
+    "email": "kanishm245@gmail.com"
+  },
+  "homepage": "https://github.com/tron2003/notemind",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tron2003/notemind.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tron2003/notemind/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "desktopName": "notemind.desktop"
+}
